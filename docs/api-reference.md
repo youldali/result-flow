@@ -6,54 +6,21 @@ Signatures below are class member declarations from the public types, not execut
 
 ## Contents
 
-- [Create and identify flows](#create-and-identify-flows)
-  - [`ResultFlow.of`](#resultflowof)
-  - [`ResultFlow.from`](#resultflowfrom)
-  - [`ResultFlow.lift`](#resultflowlift)
-  - [`ResultFlow.isResultFlow`](#resultflowisresultflow)
-  - [`ResultFlow.gen`](#resultflowgen)
-- [Execute flows](#execute-flows)
-  - [`run`](#run)
-  - [`runAndMatch`](#runandmatch)
-- [Transform values](#transform-values)
-  - [`map`](#map)
-  - [`mapBoth`](#mapboth)
-  - [`mapError`](#maperror)
-- [Compose and recover](#compose-and-recover)
-  - [`chain`](#chain)
-  - [`orElse`](#orelse)
-  - [`recover`](#recover)
-  - [`catch`](#catch)
-- [Observe and clean up](#observe-and-clean-up)
-  - [`ifSuccess`](#ifsuccess)
-  - [`tap`](#tap)
-  - [`ifFailure`](#iffailure)
-  - [`tapError`](#taperror)
-  - [`finally`](#finally)
-  - [`tapBoth`](#tapboth)
-- [Validate and guard](#validate-and-guard)
-  - [`precondition`](#precondition)
-  - [`ensure`](#ensure)
-- [Control execution](#control-execution)
-  - [`retryPolicy`](#retrypolicy)
-  - [`repeatUntil`](#repeatuntil)
-  - [`timeout`](#timeout)
-  - [`runPeriodically`](#runperiodically)
-- [Coordinate flows](#coordinate-flows)
-  - [`ResultFlow.all`](#resultflowall)
-  - [`ResultFlow.allSettled`](#resultflowallsettled)
-  - [`ResultFlow.firstOk`](#resultflowfirstok)
-  - [`ResultFlow.race`](#resultflowrace)
-- [Public helper types and callback helpers](#public-helper-types-and-callback-helpers)
-  - [`FlowFailure`](#flowfailure)
-  - [`FlowExit`](#flowexit)
-  - [`ResultFlowExtras`](#resultflowextras)
-  - [`ResultFlowRunParams`](#resultflowrunparams)
-  - [`ResultFlowHelpers`](#resultflowhelpers)
-  - [`ResultFlowGenHelpers`](#resultflowgenhelpers)
-  - [`DelayStrategy`](#delaystrategy)
-- [`[Symbol.iterator]`](#symboliterator)
-- [Signature notation](#signature-notation)
+| Purpose | Methods |
+| --- | --- |
+| Build or identify a flow | [`ResultFlow.of`](#resultflowof), [`ResultFlow.from`](#resultflowfrom), [`ResultFlow.lift`](#resultflowlift), [`ResultFlow.gen`](#resultflowgen), [`ResultFlow.isResultFlow`](#resultflowisresultflow) |
+| Run once or on a schedule | [`run`](#run), [`runAndMatch`](#runandmatch), [`runPeriodically`](#runperiodically) |
+| Transform a success, an error, or both | [`map`](#map), [`mapError`](#maperror), [`mapBoth`](#mapboth) |
+| Run a step that can fail | [`chain`](#chain) |
+| Recover from a typed error or handle an exception | [`orElse`](#orelse), [`recover`](#recover), [`catch`](#catch) |
+| Observe a result or failure | [`ifSuccess`](#ifsuccess), [`tap`](#tap), [`tapError`](#taperror), [`tapBoth`](#tapboth), [`ifFailure`](#iffailure) |
+| Clean up after execution | [`finally`](#finally) |
+| Guard execution or validate a value | [`precondition`](#precondition), [`ensure`](#ensure) |
+| Retry, repeat, or set a time limit | [`retryPolicy`](#retrypolicy), [`repeatUntil`](#repeatuntil), [`timeout`](#timeout) |
+| Combine multiple flows | [`ResultFlow.all`](#resultflowall), [`ResultFlow.allSettled`](#resultflowallsettled), [`ResultFlow.firstOk`](#resultflowfirstok), [`ResultFlow.race`](#resultflowrace) |
+| Yield a flow inside a generator | [`[Symbol.iterator]`](#symboliterator) |
+
+[Public types and callback helpers](#public-helper-types-and-callback-helpers) · [Signature notation](#signature-notation)
 
 ## Create and identify flows
 
@@ -206,11 +173,9 @@ static isResultFlow<A, E, C extends BaseContext = DefaultContext>(
 
 This is mostly useful when writing helpers that accept polymorphic result-like values.
 
-Guide: [Result-like inputs](core-concepts.md#result-like-inputs).
-
 ### `ResultFlow.gen`
 
-Creates a flow from an async generator. Inside the generator, use `yield*` with `ResultFlow`, `Result`, or `ResultAsync` values.
+Creates a flow from an async generator. Inside the generator, use `yield*` with `ResultFlow`, `Result`, or `ResultAsync` values. If an operation returns a `Promise<Result<A, E>>`, await the promise before yielding its result with `yield* (await operation())`.
 
 ```typescript
 static gen<A, E, C extends BaseContext = DefaultContext>(
@@ -616,7 +581,7 @@ declare function transform(value: string): number;
 declare function toDomainError(cause: unknown): 'invalid';
 declare function format(value: number): string;
 
-const formatted = flow
+const formattedFlow = flow
   .map(transform)
   .catch(cause => N.err(toDomainError(cause)))
   .map(format);
@@ -631,7 +596,7 @@ import * as N from 'neverthrow';
 const defaultValue = 'fallback';
 declare class NotFoundError extends Error {}
 declare const flow: ResultFlow<string, 'missing'>;
-const withFallback = flow.catch(cause => {
+const withFallbackFlow = flow.catch(cause => {
   if (cause instanceof NotFoundError) {
     return N.ok(defaultValue);
   }

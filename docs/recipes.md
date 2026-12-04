@@ -205,9 +205,9 @@ const controller = new AbortController();
 declare function checkServiceHealth(): ResultAsync<void, 'service-down'>;
 declare function reconnectService(): ResultAsync<void, 'reconnect-failed'>;
 
-const healthCheck = ResultFlow.from(() => checkServiceHealth());
+const healthCheckFlow = ResultFlow.from(() => checkServiceHealth());
 
-healthCheck.runPeriodically({
+healthCheckFlow.runPeriodically({
   interval: 5000,
   abortSignal: controller.signal,
   recoveryAction: () => reconnectService(),
@@ -281,9 +281,9 @@ function exportRow(row: string, available = true) {
   );
 }
 
-const exportAda = exportRow('Ada');
-await exportAda.run();           // open 1, close 1 → Ok(1)
-await exportAda.run();           // open 2, close 2 → Ok(1)
+const exportAdaFlow = exportRow('Ada');
+await exportAdaFlow.run();           // open 1, close 1 → Ok(1)
+await exportAdaFlow.run();           // open 2, close 2 → Ok(1)
 await exportRow('').run();       // open 3, close 3 → Err('empty-row')
 try {
   await exportRow('broken').run(); // open 4, close 4

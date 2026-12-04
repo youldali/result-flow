@@ -27,7 +27,7 @@ type ReadError = 'unavailable' | 'not-found';
 declare function readRemote(id: string): ResultAsync<RecordData, ReadError>;
 declare function validateRecord(data: RecordData): Result<RecordData, 'invalid'>;
 
-const readRecord = ResultFlow
+const readRecordFlow = ResultFlow
   .from(() => readRemote('record-1'))
   .timeout({
     ms: 1000,
@@ -39,10 +39,10 @@ const readRecord = ResultFlow
     retryStrategy: { type: 'exponentialBackoff', baseDelayMs: 100 },
   });
 
-const workflow = readRecord.chain(validateRecord);
+const validatedRecordFlow = readRecordFlow.chain(validateRecord);
 
 // Construction above does not call readRemote.
-const result = await workflow.run();
+const result = await validatedRecordFlow.run();
 // Result<RecordData, ReadError | 'timeout' | 'invalid'>
 ```
 
@@ -88,14 +88,14 @@ function findUnitPrice(
 }
 
 // Describe the work; the callback has not executed yet.
-const total = ResultFlow.of<number, OrderError>(async ({ tryTo }) => {
+const totalFlow = ResultFlow.of<number, OrderError>(async ({ tryTo }) => {
   const quantity = await tryTo(parseQuantity('3'));
   const unitPrice = await tryTo(findUnitPrice('notebook', quantity));
   return quantity * unitPrice;
 });
 
 // Execute when needed, then handle the final Result.
-const result = await total.run();
+const result = await totalFlow.run();
 if (result.isOk()) {
   console.log(`Total: ${result.value}`); // Total: 30
 } else {
@@ -120,7 +120,7 @@ of 10 produce a total of 30.
 
 ## Core semantics
 
-- **Deferred work.** `of` and `gen` run their callbacks on execution. For repeatable work, pass a factory to `from`. Each run or retry that reaches it calls it again. Passing an existing Promise or ResultAsync reuses the work already started.
+- **Deferred work.** Any flow can run multiple times. Each run or retry that reaches an `of` or `gen` callback calls it again. The same applies to a factory passed to `from`. If you pass an existing `Result`, `Promise`, or `ResultAsync` to `from`, each attempt reuses that value.
 - **Typed failures.** An `Err` skips later success steps. Unexpected throws and rejected promises reject execution by default.
 - **Policy scope.** Each operator returns a new flow. A policy wraps the steps before it, as the read example shows. See [Operator order](docs/execution.md#operator-order).
 

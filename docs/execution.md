@@ -55,8 +55,7 @@ application code.
 ## Timeouts and cancellation
 
 > [!IMPORTANT]
-> A timeout can end the caller’s wait while the operation keeps running. Cancellation
-> is cooperative: pass the signal to the operation, which must honor it to stop.
+> A timeout can end the caller’s wait while the operation keeps running.
 > With `timeout` before `retryPolicy`, each attempt gets a fresh timeout. A retry
 > can overlap an unfinished attempt, and the total workflow can exceed that limit.
 
@@ -65,8 +64,12 @@ signal. When the timeout wins, `onTimeout` creates a typed Err. It requires
 `AbortSignal.timeout`; when a caller supplies an existing signal, combining it
 requires `AbortSignal.any`. The composed signal is passed upstream through extras.
 
-Pass that signal to operations that support cancellation. This illustrative example
-leaves the operation's abort behavior to the application:
+**Cancellation is cooperative.** To let a timeout or caller cancellation stop
+the underlying work, use `abortSignal` inside the callback that performs it.
+For a network request, pass it to `fetch(url, { signal: abortSignal })`. For
+custom work, call `abortSignal?.throwIfAborted()` before starting and between
+steps where it is safe to stop. If a helper performs the work, pass it the signal
+as in the `readRemote` example below.
 
 ```ts
 import { ResultFlow } from '@youldali/result-flow';
@@ -89,10 +92,11 @@ expire. The first settlement wins, including an operation's rejection in respons
 to an abort. A timeout does not interrupt synchronous CPU work.
 
 > [!IMPORTANT]
-> **Current limitation:** After abort, `retryPolicy` can retry a matching Err and
-> `repeatUntil` can repeat a non-ready Ok. Backoff waits run for their full delay.
-> Further attempts may start with an already-aborted signal, even after an outer
-> timeout has returned.
+> **A retry or poll can still start after cancellation.** If the signal fires
+> during a delay, `retryPolicy` and `repeatUntil` wait out the delay and can
+> invoke the callback again, even after an outer timeout has returned. That
+> invocation receives an already-aborted signal. Checking it at the start of
+> the callback lets the attempt exit before issuing another request.
 
 Cleanup inside a timed flow belongs to the underlying execution and may finish
 later, or never run if that execution never settles. Outer cleanup is awaited by
@@ -102,16 +106,23 @@ See [cleanup](failure-handling.md#cleanup-and-ordering).
 
 ## Periodic execution
 
-> [!IMPORTANT]
-> A new tick can start while a previous execution or its recovery is still pending.
-> If either throws or rejects and the exception escapes, the async interval callback
-> rejects. This bypasses `onInterruption` and leaves the interval registered.
-> The host may terminate the process on an unhandled rejection.
-
 `runPeriodically` returns `void` and schedules its first check after one interval.
-A check that returns Err clears the interval unless `recoveryAction` returns Ok.
-On failure, `onInterruption` receives the original error and the recovery error
-(`undefined` when no recovery was supplied).
+**Checks can overlap.** For example, if checks start every 5 seconds and a check
+takes 8 seconds, the next check starts while the first is still running. A new
+check can also start while `recoveryAction` is handling an earlier failure.
+
+If a check returns an `Err`, the scheduler calls `recoveryAction` if provided.
+An `Ok` from recovery keeps the timer running. If recovery returns an `Err` or
+there is no recovery action, the scheduler stops future checks and calls
+`onInterruption` with the original error and the recovery error (`undefined`
+when no recovery action was supplied).
+
+> [!IMPORTANT]
+> **Unhandled exceptions bypass `onInterruption`.** If a check or its recovery
+> throws or returns a rejected promise and the exception goes unhandled, the
+> scheduler leaves the timer running and skips `onInterruption`. The runtime may
+> terminate the process because of the unhandled rejection. If the process keeps
+> running, later checks can still start.
 
 An abort event clears future ticks and reports `{ cause: 'aborted' }`. Checks and
 recoveries already in progress must honor the signal to stop.

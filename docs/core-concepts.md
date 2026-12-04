@@ -28,12 +28,12 @@ import { okAsync } from 'neverthrow';
 
 let calls = 0;
 const operation = () => okAsync(++calls);
-const eager = ResultFlow.from(operation()); // Calls operation now.
-const lazy = ResultFlow.from(() => operation());
-await eager.run(); // Ok(1)
-await eager.run(); // Ok(1)
-await lazy.run();  // Ok(2)
-await lazy.run();  // Ok(3)
+const eagerFlow = ResultFlow.from(operation()); // Calls operation now.
+const lazyFlow = ResultFlow.from(() => operation());
+await eagerFlow.run(); // Ok(1)
+await eagerFlow.run(); // Ok(1)
+await lazyFlow.run();  // Ok(2)
+await lazyFlow.run();  // Ok(3)
 ```
 
 Flow combinators return new flows; the original flow remains usable:
@@ -42,10 +42,10 @@ Flow combinators return new flows; the original flow remains usable:
 import { ResultFlow } from '@youldali/result-flow';
 import { ok } from 'neverthrow';
 
-const base = ResultFlow.from(ok(10));
-const doubled = base.map(value => value * 2);
-await base.run();    // Ok(10)
-await doubled.run(); // Ok(20)
+const baseFlow = ResultFlow.from(ok(10));
+const doubledFlow = baseFlow.map(value => value * 2);
+await baseFlow.run();    // Ok(10)
+await doubledFlow.run(); // Ok(20)
 ```
 
 Immutability applies to the flow composition, not to captured variables, context
@@ -58,9 +58,36 @@ See [execution](execution.md) for periodic execution and operator scope.
 
 ## Short-circuiting
 
-An Err skips subsequent success steps (`map`, `chain`, `ensure`, success observers).
-`tryTo` and generator yields propagate it as the final Result unless explicitly
-recovered. Thrown exceptions and rejected promises instead reject execution.
+Inside `ResultFlow.of`, use `await tryTo(step())` when the next line needs the
+step's success value. If the step produces `Ok(value)`, the expression evaluates
+to `value` and the callback continues. If it produces `Err(error)`, execution
+leaves the callback at the `await`. Without a recovery handler, `run()` resolves
+to that `Err(error)`.
+
+```ts
+import { ResultFlow } from '@youldali/result-flow';
+import { err, ok } from 'neverthrow';
+
+function orderTotal(quantity: number) {
+  return ResultFlow.of<number, 'invalid-quantity'>(async ({ tryTo }) => {
+    const units = await tryTo(quantity > 0 ? ok(quantity) : err('invalid-quantity' as const));
+    return units * 10; // Reached only when the quantity is positive.
+  });
+}
+
+await orderTotal(3).run(); // Ok(30)
+await orderTotal(0).run(); // Err('invalid-quantity')
+```
+
+Always await `tryTo` or return its promise directly when it is the callback's
+final step. In `ResultFlow.gen`, `yield* step()` follows the same rule for a
+yieldable step. An `Ok` supplies the value and resumes the generator. An `Err`
+ends the step there and passes the failure to the enclosing flow.
+
+While the flow carries an `Err`, it skips the callbacks passed to `map`, `chain`,
+`ensure`, `tap`, and `ifSuccess`. A later `recover` can supply a success value
+so subsequent success steps run again. Unexpected throws and rejected promises
+reject `run()` by default.
 See [failure handling](failure-handling.md) for recovery and cleanup boundaries.
 
 ## Context
@@ -92,38 +119,6 @@ error; `beforeRetry` receives error, retry number, and extras. `of` inline recov
 callbacks and `tryTo` error mappers receive only the error, while generator
 recovery helpers also receive extras. See the [canonical signatures](api-reference.md).
 
-## Result-like inputs
-
-| API | Accepted inputs or callback results |
-| --- | --- |
-| `from` / `lift` | Result, ResultAsync, Promise of Result, or a zero-argument factory returning one of these. |
-| `of` | An async builder returning a success value; its helpers consume Result-like values. |
-| `tryTo`, `chain`, `orElse`, `catch` | Result, ResultAsync, Promise of Result, or another ResultFlow. |
-| `gen` yields | Result, ResultAsync, or ResultFlow; a raw Promise of Result is not directly yieldable. |
-| Generator recovery helpers | Result-like inputs including promises; return a flow that can be yielded. |
-| `recover` | A plain success value or a promise of one. |
-
-For an application operation returning a promised Result, await it before yielding:
-
-```ts
-import { ResultFlow } from '@youldali/result-flow';
-import type { Result } from 'neverthrow';
-
-declare function operation(): Promise<Result<number, 'unavailable'>>;
-
-const flow = ResultFlow.gen<number, 'unavailable'>(async function* () {
-  return yield* (await operation());
-});
-```
-
-Awaiting obtains the Result; `yield*` then unwraps `Ok` or propagates `Err`.
-The operation is called inside the generator, so it remains deferred until
-execution. A rejected promise still rejects execution; awaiting does not convert
-it into a typed `Err`.
-
-`from` does not accept a ResultFlow directly; use that flow itself or compose it.
-See [callback helpers](api-reference.md#public-helper-types-and-callback-helpers).
-
 ## Composition and types
 
 - `map` changes success; `mapError` changes the typed error; `mapBoth` changes
@@ -144,11 +139,11 @@ import { ResultFlow } from '@youldali/result-flow';
 import { ok } from 'neverthrow';
 
 type Context = { requestId: string };
-const combined = ResultFlow.all([
+const combinedFlow = ResultFlow.all([
   ResultFlow.of<number, 'missing', Context>(async (_helpers, { context }) =>
     context.requestId.length),
   ResultFlow.from<boolean, 'invalid'>(ok(true)),
 ] as const);
 // Success: readonly [number, boolean]; error: 'missing' | 'invalid'.
-await combined.run({ context: { requestId: 'req-123' } });
+await combinedFlow.run({ context: { requestId: 'req-123' } });
 ```

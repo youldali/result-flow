@@ -2,12 +2,11 @@
 
 [README](../README.md) · [API reference](api-reference.md)
 
-Build on the README's order example: observe a failure, retry a price lookup,
-rerun the workflow, and turn its outcome into an application message.
+Build on the README's order example to handle a failure, retry a price lookup,
+and turn the outcome into an application message.
 The tutorial has two runnable versions, each using TypeScript with top-level
 `await`. **Version 1** builds the initial workflow and exercises a typed failure.
-**Version 2** adds retries in a complete example for a fresh file; append the
-rerun and application-boundary examples to that version.
+**Version 2** adds retries in a complete example for a fresh file.
 
 ## Install
 
@@ -58,9 +57,9 @@ function orderTotal(productId: string, input: string) {
   });
 }
 
-const firstOrder = orderTotal('notebook', '3');
+const firstOrderFlow = orderTotal('notebook', '3');
 console.log('Before execution:', validations, lookups); // Before execution: 0 0
-const result = await firstOrder.run(); // Ok(30)
+const result = await firstOrderFlow.run(); // Ok(30)
 console.log(result.isOk() && result.value); // 30
 ```
 
@@ -77,8 +76,8 @@ this run to see that validation stops it before pricing:
 
 ```ts
 const beforeInvalid = lookups;
-const invalidOrder = orderTotal('notebook', '0');
-const invalidResult = await invalidOrder.run(); // Err('invalid-quantity')
+const invalidOrderFlow = orderTotal('notebook', '0');
+const invalidResult = await invalidOrderFlow.run(); // Err('invalid-quantity')
 if (invalidResult.isErr()) console.log(invalidResult.error); // invalid-quantity
 console.log('Invalid-order lookups:', lookups - beforeInvalid); // Invalid-order lookups: 0
 ```
@@ -113,12 +112,12 @@ this new branch consumes the one simulated transient failure before returning a 
 Inside `orderTotal`, the price lookup now has its own flow and retry policy:
 
 ```ts
-    const price = ResultFlow.from(() => findUnitPrice(productId, quantity))
+    const priceFlow = ResultFlow.from(() => findUnitPrice(productId, quantity))
       .retryPolicy({
         maxRetries: 1,
         condition: error => error === 'price-unavailable',
       });
-    const unitPrice = await tryTo(price);
+    const unitPrice = await tryTo(priceFlow);
 ```
 
 `from(() => ...)` defers the lookup and invokes it anew for each execution or
@@ -126,15 +125,14 @@ retry. Passing an already created `ResultAsync` would reuse that operation inste
 `tryTo` can execute a nested flow and unwrap its result, just as it unwraps a
 Result or ResultAsync.
 
-Only `price` has a retry policy: quantity validation stays outside its scope.
+Only `priceFlow` has a retry policy, so a retry repeats the price lookup and quantity validation runs just once.
 `maxRetries: 1` allows **one additional attempt**, for at most two lookup calls.
 The default delay is immediate. Only `price-unavailable` is retried;
 `product-not-found` returns immediately. Exceptions are not retried.
 See [repeating work](execution.md#repeating-work) for more detail.
 
 Copy this complete **Version 2** into a fresh TypeScript file. It includes the
-retry, permanent-failure, and invalid-quantity demonstrations. Use this version
-for the remaining sections, appending their examples in order.
+retry, permanent-failure, and invalid-quantity demonstrations.
 
 <details>
 <summary>Complete example with retries</summary>
@@ -173,18 +171,18 @@ function findUnitPrice(
 function orderTotal(productId: string, input: string) {
   return ResultFlow.of<number, OrderError>(async ({ tryTo }) => {
     const quantity = await tryTo(parseQuantity(input));
-    const price = ResultFlow.from(() => findUnitPrice(productId, quantity))
+    const priceFlow = ResultFlow.from(() => findUnitPrice(productId, quantity))
       .retryPolicy({
         maxRetries: 1,
         condition: error => error === 'price-unavailable',
       });
-    const unitPrice = await tryTo(price);
+    const unitPrice = await tryTo(priceFlow);
     return quantity * unitPrice;
   });
 }
 
-const retriedOrder = orderTotal('notebook', '3');
-const retriedResult = await retriedOrder.run(); // Ok(30)
+const retriedOrderFlow = orderTotal('notebook', '3');
+const retriedResult = await retriedOrderFlow.run(); // Ok(30)
 console.log(retriedResult.isOk() && retriedResult.value); // 30
 console.log('Validation calls:', validations); // Validation calls: 1
 console.log('Lookup attempts:', lookups); // Lookup attempts: 2
@@ -202,40 +200,9 @@ console.log('Invalid-order lookups:', lookups - beforeInvalid); // Invalid-order
 
 </details>
 
-## Execute the same workflow again
-
-Append this code to Version 2 without resetting any state. The observations count
-only operations since the start of this section:
-
-```ts
-const beforeReruns = { validations, lookups };
-const reusableOrder = orderTotal('notebook', '3');
-console.log('Construction:', validations - beforeReruns.validations, lookups - beforeReruns.lookups);
-// Construction: 0 0
-
-const firstRun = await reusableOrder.run(); // Ok(30)
-console.log(firstRun.isOk() && firstRun.value); // 30
-console.log('After one run:', validations - beforeReruns.validations, lookups - beforeReruns.lookups);
-// After one run: 1 1
-
-const secondRun = await reusableOrder.run(); // Ok(30)
-console.log(secondRun.isOk() && secondRun.value); // 30
-console.log('After two runs:', validations - beforeReruns.validations, lookups - beforeReruns.lookups);
-// After two runs: 2 2
-```
-
-Both calls execute the **same flow instance**. Each rerun validates the quantity
-and performs a new lookup; the earlier Result is not cached. Retrying a step, by
-contrast, repeats only the lookup wrapped by `retryPolicy` within one order run.
-
-Captured mutable state is not automatically reset. The counters keep increasing,
-and `transientFailuresRemaining` is already zero after the retry demonstration.
-Each run above therefore needs just one lookup. Starting the entire file afresh
-initializes that variable to one again; calling `run()` does not.
-
 ## Handle the outcome at the application boundary
 
-Append handlers that return a message suitable for displaying to a user:
+Append these handlers to Version 2 to display the order total or an error message.
 
 ```ts
 const messages: Record<OrderError, string> = {
@@ -248,7 +215,7 @@ const handlers = {
   err: (error: OrderError) => messages[error],
 };
 
-console.log(await reusableOrder.runAndMatch(handlers)); // Order total: 30
+console.log(await retriedOrderFlow.runAndMatch(handlers)); // Order total: 30
 console.log(await orderTotal('notebook', '0').runAndMatch(handlers));
 // Enter a positive whole-number quantity.
 ```
